@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<title>Starlink flare finder</title>
+<meta name="claude:search" content="A phone page that says whether Starlink flares are possible now for your location, using the sun's depth below the horizon. Enter latitude and longitude or use GPS, check another time, and see which way to look and the next viewing windows. A live sky view shows Starlink satellites, stars, planets and the Moon. The compass turns green when you face the right way with flares possible, red when there are none.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: single phone column: verdict, location, compass, details, next windows. Night-only dark look. */
+:root{color-scheme:dark;--bg:#0a0f1e;--panel:#131b30;--line:#2a3656;--fg:#e8edf8;--mute:#98a5c4;--go:#5fe0a0;--no:#ffb454;--sun:#ffd45e;--stop:#ff6b6b;
+--head:'Space Grotesk',system-ui,sans-serif;--body:Inter,system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 var(--body)}
+main{max-width:480px;margin:0 auto;padding-block:20px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+h1,h2{font-family:var(--head);margin:0;text-wrap:balance}
+h1{font-size:1.5rem}h2{font-size:1.05rem;margin-bottom:10px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+#verdict{border-width:2px}
+#verdict.go{border-color:var(--go)}#verdict.no{border-color:var(--no)}
+#vtitle{font:700 1.7rem/1.15 var(--head)}
+.go #vtitle{color:var(--go)}.no #vtitle{color:var(--no)}
+#vsub{margin:8px 0 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row>*{flex:1 1 130px;min-width:0}
+label{display:block;font-size:.8rem;color:var(--mute)}
+input{width:100%;margin-top:4px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;font:16px var(--body)}
+button{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:11px;font:600 15px var(--body);cursor:pointer}
+button.primary{background:var(--sun);border-color:var(--sun);color:#1a1400}
+:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+#msg{margin:10px 0 0;color:var(--no);font-size:.9rem}
+svg{display:block;width:100%;height:auto}
+svg text{fill:var(--mute);font:12px var(--body)}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-variant-numeric:tabular-nums}
+dt{color:var(--mute)}dd{margin:0;text-align:right;min-width:0;overflow-wrap:anywhere}
+ol{list-style:none;margin:0;padding:0;font-variant-numeric:tabular-nums}
+li{padding:9px 0;border-top:1px solid var(--line)}li:first-child{border:0;padding-top:0}
+li span{display:block;color:var(--mute);font-size:.85rem}
+#turn{font:700 1.35rem var(--head);text-align:center;margin:12px 0}
+#turn.on{color:var(--go)}#turn.on~svg #arrow path{fill:var(--go)}
+#turn.wait{color:var(--stop)}#turn.wait~svg #arrow path{fill:var(--stop)}
+h2 small{font:400 .85rem var(--body);color:var(--mute)}
+#needle{max-width:260px;margin:0 auto 8px}
+.note{color:var(--mute);font-size:.85rem;margin:0}
+</style>
+<main>
+<h1>Starlink flare finder</h1>
+<section id="verdict" aria-live="polite"><div id="vtitle">Set your location</div><p id="vsub">Use GPS or type latitude and longitude.</p></section>
+
+<section>
+<h2>Location and time</h2>
+<button id="gps" class="primary" style="width:100%">Use my GPS location</button>
+<form id="form">
+<div class="row">
+<label>Latitude (north +)<input id="lat" autocomplete="off" placeholder="28.1235"></label>
+<label>Longitude (east +)<input id="lon" autocomplete="off" placeholder="-15.4363"></label>
+</div>
+<div class="row"><button type="submit">Check these coordinates</button></div>
+</form>
+<div class="row">
+<label>Time to check<input id="when" type="datetime-local"></label>
+<button id="now" type="button" style="align-self:end">Back to now</button>
+</div>
+<p id="msg" hidden></p>
+</section>
+
+<section id="look" hidden>
+<h2>Where to look <small>(this is the current direction towards the sun)</small></h2>
+<svg id="compass" viewBox="0 0 300 260" role="img"></svg>
+<h2 style="margin-top:14px">Sun depth below horizon</h2>
+<svg id="gauge" viewBox="0 0 300 62" role="img"></svg>
+</section>
+
+<section id="point" hidden>
+<h2>Point me to the flares</h2>
+<p class="note" id="target"></p>
+<div class="row"><button id="cstart" type="button" class="primary">Start compass</button></div>
+<div id="live" hidden>
+<div id="turn" aria-live="polite">Reading compass…</div>
+<svg id="needle" viewBox="0 0 200 200" role="img" aria-label="Arrow toward the flare direction">
+<circle cx="100" cy="100" r="92" fill="none" stroke="var(--line)" stroke-width="2"/>
+<path d="M100 0 L92 14 L108 14 Z" fill="var(--fg)"/>
+<g id="arrow"><path d="M100 24 L132 92 L111 92 L111 168 L89 168 L89 92 L68 92 Z" fill="var(--sun)"/></g>
+</svg>
+<p class="note" id="heading"></p>
+</div>
+<p class="note" id="cmsg" hidden></p>
+<div class="row"><label>Compass correction in degrees (magnetic declination, east +)<input id="decl" value="0" autocomplete="off"></label></div>
+<p class="note">Hold the phone flat or upright in front of you and turn until the arrow points up. Keep away from metal and magnets. If the reading drifts, move the phone in a figure of eight.</p>
+</section>
+
+<section id="details" hidden><h2>Details</h2><dl id="dl"></dl></section>
+<section id="next" hidden><h2>Upcoming flare windows</h2><ol id="list"></ol></section>
+
+<p class="note">Flares are possible when the sun is 34° to 45° below the horizon. Look low over the horizon toward the sun's direction, from a dark spot with a clear view. The live sky view below estimates which Starlink satellites are flaring from their orbits. It does not know the weather or each satellite's exact attitude, so a sighting is not guaranteed.</p>
+</main>
+<script>
+const HI=-34, LO=-45, D=Math.PI/180;
+const $=id=>document.getElementById(id);
+// Low-precision solar position (Astronomical Almanac), good to about 0.01 degrees
+function sun(date,lat,lon){
+  const n=date.getTime()/86400000-10957.5;
+  const L=(280.460+0.9856474*n)%360, g=((357.528+0.9856003*n)%360)*D;
+  const l=(L+1.915*Math.sin(g)+0.020*Math.sin(2*g))*D, e=(23.439-0.0000004*n)*D;
+  const ra=Math.atan2(Math.cos(e)*Math.sin(l),Math.cos(l)), dec=Math.asin(Math.sin(e)*Math.sin(l));
+  const gmst=(280.46061837+360.98564736629*n)%360;
+  const H=(gmst+lon)*D-ra, p=lat*D;
+  const alt=Math.asin(Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(H));
+  const az=Math.atan2(-Math.sin(H)*Math.cos(dec), Math.sin(dec)*Math.cos(p)-Math.cos(dec)*Math.sin(p)*Math.cos(H));
+  return {alt:alt/D, az:(az/D+360)%360};
+}
+const inBand=a=>a<=HI&&a>=LO;
+function windows(from,lat,lon,count){
+  const step=120000, test=t=>inBand(sun(new Date(t),lat,lon).alt);
+  const edge=(a,b)=>{const va=test(a);while(b-a>1000){const m=(a+b)/2;test(m)===va?a=m:b=m}return b};
+  let t=from.getTime(), prev=test(t), start=null, out=[];
+  if(prev){let s=t;while(test(s-step)&&t-s<2*86400000)s-=step;start=edge(s-step,s)}
+  const end=t+370*86400000;
+  while(t<end&&out.length<count){
+    const nt=t+step, v=test(nt);
+    if(v&&!prev)start=edge(t,nt);
+    if(!v&&prev){out.push([start,edge(t,nt)]);start=null}
+    prev=v;t=nt;
+  }
+  return out;
+}
+const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const dir=a=>DIRS[Math.round(a/22.5)%16];
+const hm=t=>new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+const day=t=>new Date(t).toLocaleDateString([], {weekday:'short',day:'numeric',month:'short'});
+const span=ms=>{const m=Math.max(1,Math.round(ms/60000));if(m<60)return m+' min';if(m<2880)return Math.floor(m/60)+' h '+m%60+' min';return Math.round(m/1440)+' days'};
+let loc=null, custom=null, source='', cache={key:'',w:[]};
+
+function render(){
+  if(!loc)return;
+  const t=custom||new Date(), {lat,lon}=loc, s=sun(t,lat,lon), yes=inBand(s.alt);
+  const key=lat+','+lon;
+  if(cache.key!==key||!cache.w.length||t<cache.from||t.getTime()>cache.w[0][1])
+    cache={key,from:t.getTime(),w:windows(t,lat,lon,5)};
+  const w=cache.w, first=w[0];
+  $('verdict').className=yes?'go':'no';
+  $('vtitle').textContent=yes?(custom?'Flares possible at that time':'Flares possible now'):(custom?'No flares at that time':'No flares right now');
+  let why=yes?'Look low in the '+dir(s.az)+' ('+Math.round(s.az)+'°). '
+    :(s.alt>0?'The sun is up. ':s.alt>HI?'The sun is not yet deep enough. ':'The sun is too far below the horizon. ');
+  if(first) why+=yes?'This window ends at '+hm(first[1])+', in '+span(first[1]-t)+'.'
+    :'Next window '+day(first[0])+' at '+hm(first[0])+', in '+span(first[0]-t)+'.';
+  else why+='No window in the next year here.';
+  $('vsub').textContent=why;
+  const rows=[
+    ['Status',yes?'Within flare range':'Outside flare range'],
+    ['Sun elevation',s.alt.toFixed(1)+'°'],
+    ['Required range','-34° to -45°'],
+    ['Sun direction',s.az.toFixed(0)+'° '+dir(s.az)+' (true north)'],
+    ['Latitude',lat.toFixed(4)+'°'],['Longitude',lon.toFixed(4)+'°'],['Location from',source],
+    ['Time checked',day(t)+' '+hm(t)],
+    ['UTC',t.toISOString().slice(0,16).replace('T',' ')],
+    ['Time zone shown',Intl.DateTimeFormat().resolvedOptions().timeZone||'Phone local']];
+  $('dl').replaceChildren(...rows.flatMap(([k,v])=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;return[a,b]}));
+  $('list').replaceChildren(...(w.length?w:[null]).map(x=>{
+    const li=document.createElement('li');
+    if(!x){li.textContent='None in the next year at this latitude.';return li}
+    const a=sun(new Date(x[0]),lat,lon).az,b=sun(new Date(x[1]),lat,lon).az, sub=document.createElement('span');
+    li.textContent=day(x[0])+', '+hm(x[0])+' to '+hm(x[1]);
+    sub.textContent=span(x[1]-x[0])+', look '+dir(a)+' '+Math.round(a)+'° moving to '+dir(b)+' '+Math.round(b)+'°';
+    li.append(sub);return li}));
+  draw(s,yes);
+  const tt=yes?t:(first?new Date(first[0]):null);
+  target=tt?sun(tt,lat,lon).az:null;flaring=yes;
+  $('target').textContent=tt?(yes?(custom?'Direction at the time you chose: ':'Flare direction now: '):'No flares at this moment. Direction for the window starting '+day(tt)+' '+hm(tt)+': ')+Math.round(target)+'° '+dir(target):'No flare window to point to at this location.';
+  $('point').hidden=false;aim();
+  $('look').hidden=$('details').hidden=$('next').hidden=false;
+}
+function draw(s,yes){
+  const c=150,m=130,r=100,pt=(a,d)=>[c+d*Math.sin(a*D),m-d*Math.cos(a*D)];
+  let h=`<circle cx="${c}" cy="${m}" r="${r}" fill="none" stroke="var(--line)" stroke-width="2"/>`;
+  for(let a=0;a<360;a+=22.5){const p=pt(a,r),q=pt(a,r-(a%90?5:10));h+=`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="var(--mute)"/>`}
+  ['N','E','S','W'].forEach((n,i)=>{const p=pt(i*90,r+16);h+=`<text x="${p[0]}" y="${p[1]+4}" text-anchor="middle">${n}</text>`});
+  const p=pt(s.az,r-14),a=pt(s.az-18,r),b=pt(s.az+18,r),col=yes?'var(--go)':'var(--sun)';
+  h+=`<path d="M${a} A${r} ${r} 0 0 1 ${b}" fill="none" stroke="${col}" stroke-width="7"/><line x1="${c}" y1="${m}" x2="${p[0]}" y2="${p[1]}" stroke="${col}" stroke-width="3"/><circle cx="${p[0]}" cy="${p[1]}" r="8" fill="${col}"/><circle cx="${c}" cy="${m}" r="4" fill="var(--fg)"/>`;
+  $('compass').innerHTML=h;
+  $('compass').setAttribute('aria-label','Sun direction '+Math.round(s.az)+' degrees '+dir(s.az));
+  const x=v=>10+Math.min(90,Math.max(0,-v))/90*280;
+  let g=`<rect x="10" y="20" width="280" height="12" rx="3" fill="var(--line)"/><rect x="${x(HI)}" y="16" width="${x(LO)-x(HI)}" height="20" fill="var(--go)" opacity=".55"/>`;
+  [0,34,45,90].forEach(v=>g+=`<text x="${x(-v)}" y="52" text-anchor="${v==0?'start':v==90?'end':v==34?'end':'start'}">${v}°</text>`);
+  g+=`<circle cx="${x(s.alt)}" cy="26" r="8" fill="var(--sun)" stroke="var(--bg)" stroke-width="2"/>`;
+  if(s.alt>0)g+=`<text x="10" y="11">Above horizon</text>`;
+  $('gauge').innerHTML=g;
+  $('gauge').setAttribute('aria-label','Sun elevation '+s.alt.toFixed(1)+' degrees');
+}
+// Compass. Heading is where the top of the screen or the back of the phone faces.
+let tilt=null, flaring=false, target=null, facing=null, offset=null, absolute=false, timer=null;
+function headingFrom(alpha,beta,gamma,screenAngle){
+  const a=alpha*D,b=beta*D,g=gamma*D;
+  const x=[Math.cos(a)*Math.cos(g)-Math.sin(a)*Math.sin(b)*Math.sin(g), Math.sin(a)*Math.cos(g)+Math.cos(a)*Math.sin(b)*Math.sin(g)];
+  const y=[-Math.cos(b)*Math.sin(a), Math.cos(a)*Math.cos(b)];
+  const back=[-(Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g)), -(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g))];
+  const sa=screenAngle*D, e=y[0]*Math.cos(sa)+x[0]*Math.sin(sa)+back[0], n=y[1]*Math.cos(sa)+x[1]*Math.sin(sa)+back[1];
+  return Math.hypot(e,n)<0.2?null:(Math.atan2(e,n)/D+360)%360;
+}
+const screenAngle=()=>(screen.orientation&&screen.orientation.angle)??((window.orientation||0)+360)%360;
+function onOrient(ev){
+  const {alpha,beta,gamma,webkitCompassHeading:wk}=ev;
+  if(alpha==null||beta==null||gamma==null)return;
+  let h=null;
+  if(typeof wk==='number'){ // iPhone: calibrate its relative angle against the compass while fairly flat
+    if(Math.abs(beta)<45&&Math.abs(gamma)<45){
+      const o=(360-wk-alpha+720)%360;
+      offset=offset==null?o:(offset+0.1*(((o-offset+540)%360)-180)+360)%360;
+    }
+    h=offset==null?(wk+screenAngle())%360:headingFrom(alpha+offset,beta,gamma,screenAngle());
+  }else{
+    if(ev.type==='deviceorientationabsolute')absolute=true;
+    else if(absolute||!ev.absolute)return;
+    h=headingFrom(alpha,beta,gamma,screenAngle());
+  }
+  tilt=Math.asin(Math.max(-1,Math.min(1,-Math.cos(beta*D)*Math.cos(gamma*D))))/D;
+  if(h==null)return;
+  clearTimeout(timer);$('cmsg').hidden=true;
+  facing=facing==null?h:(facing+0.25*(((h-facing+540)%360)-180)+360)%360;
+  aim();
+}
+function aim(){
+  if(facing==null||target==null)return;
+  const d=Number($('decl').value.replace('−','-').replace(',','.'))||0, h=(facing+d+360)%360;
+  const diff=((target-h+540)%360)-180, on=Math.abs(diff)<=8;
+  $('arrow').setAttribute('transform','rotate('+diff.toFixed(1)+' 100 100)');
+  $('turn').textContent=on?(flaring?'You are facing the flares':'Right direction, no flares'):'Turn '+(diff>0?'right ':'left ')+Math.round(Math.abs(diff))+'°';
+  $('turn').className=on?(flaring?'on':'wait'):'';
+  $('heading').textContent='Phone facing '+Math.round(h)%360+'° '+dir(h)+'. Look just above the horizon.';
+}
+let perms=null, motionState=null;
+if(window.claude)claude.use('permissions').then(async p=>{perms=p;if(p)motionState=await p.state('motion')}).catch(()=>{});
+function cfail(m){$('cmsg').textContent=m;$('cmsg').hidden=false}
+$('cstart').addEventListener('click',async()=>{
+  const none='No compass reading. Use a phone, open this page over https in Safari or Chrome, and allow motion access. You can still use the compass dial above.';
+  const O=window.DeviceOrientationEvent;
+  if(!O)return cfail(none);
+  if(perms&&motionState==='prompt'){motionState='asked';await perms.request(['motion']);}
+  try{if(O.requestPermission&&await O.requestPermission()!=='granted')return cfail('Motion access was declined. Close and reopen the page, then tap Start compass and choose Allow.')}
+  catch(e){return cfail(none)}
+  window.addEventListener('deviceorientationabsolute',onOrient);
+  window.addEventListener('deviceorientation',onOrient);
+  $('live').hidden=false;$('cstart').hidden=true;
+  timer=setTimeout(()=>{$('live').hidden=true;$('cstart').hidden=false;cfail(none)},3000);
+});
+$('decl').addEventListener('input',()=>{try{localStorage.setItem('flareDecl',$('decl').value)}catch(e){}aim()});
+try{$('decl').value=localStorage.getItem('flareDecl')||'0'}catch(e){}
+function say(m){$('msg').textContent=m||'';$('msg').hidden=!m}
+function setLoc(lat,lon,src){loc={lat,lon};source=src;say('');
+  $('lat').value=lat.toFixed(4);$('lon').value=lon.toFixed(4);
+  try{localStorage.setItem('flareLoc',JSON.stringify(loc))}catch(e){}
+  render()}
+$('form').addEventListener('submit',e=>{e.preventDefault();
+  let a=$('lat').value.trim(),b=$('lon').value.trim();
+  const pair=a.split(/[,;\s]+/).filter(Boolean); if(pair.length===2){a=pair[0];b=pair[1]}
+  const num=v=>v===''?NaN:Number(v.replace('−','-').replace(',','.'));
+  const la=num(a),lo=num(b);
+  if(!(Math.abs(la)<=90&&Math.abs(lo)<=180))return say('Enter decimal degrees: latitude -90 to 90, longitude -180 to 180. South and west are negative.');
+  setLoc(la,lo,'Typed in')});
+$('gps').addEventListener('click',()=>{
+  const fail='GPS is not available here. Type your coordinates instead. Your maps app can show them if you press and hold your position.';
+  if(!navigator.geolocation)return say(fail);
+  say('Finding your position…');
+  navigator.geolocation.getCurrentPosition(
+    p=>setLoc(p.coords.latitude,p.coords.longitude,'GPS, within '+Math.round(p.coords.accuracy)+' m'),
+    ()=>say(fail),{enableHighAccuracy:true,timeout:15000,maximumAge:60000})});
+$('when').addEventListener('change',()=>{const v=$('when').value;custom=v?new Date(v):null;cache.key='';render()});
+$('now').addEventListener('click',()=>{custom=null;$('when').value='';cache.key='';render()});
+try{const l=JSON.parse(localStorage.getItem('flareLoc'));if(l&&isFinite(l.lat)&&isFinite(l.lon))setLoc(l.lat,l.lon,'Saved from last visit')}catch(e){}
+setInterval(()=>{if(!custom)render()},10000);
+</script>
+<section id="sky" aria-label="Live night sky">
+<div id="stop">
+<svg id="sdial" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="var(--line)" stroke-width="3"/><path d="M50 0 L45 9 L55 9Z" fill="var(--fg)"/><path id="sarrow" d="M50 12 L68 48 L57 48 L57 84 L43 84 L43 48 L32 48Z" fill="var(--sun)"/></svg>
+<div><div id="sturn" aria-live="polite">Compass off</div><div class="note" id="shead">Aim the phone at the flares.</div>
+<button id="sstart" type="button" class="primary">Start compass</button></div>
+</div>
+<p class="note" id="smsg" hidden></p>
+<div id="shud" class="note">Set your location above to draw the sky.</div>
+<canvas id="scan" role="img" aria-label="30 by 30 degree view of the sky toward the flare direction"></canvas>
+<div class="note" id="scount"></div>
+<label class="switch"><input type="checkbox" id="slab" role="switch"><span></span>Label Starlink satellites</label>
+<p class="note">White dot: predicted to be flaring. Red dot: not flaring. Yellow: planets. View is 30° × 30°, centred on the sun's direction, 10° above the horizon.</p>
+<div class="box">
+<div id="sdata" class="note">No satellite orbits loaded.</div>
+<p class="note">To load orbits: <a href="https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=csv" target="_blank" rel="noopener">download the Starlink CSV from CelesTrak</a>, save it to your phone, then choose it below. Refresh it daily. CelesTrak updates every 2 hours, so don't download more often than that.</p>
+<input type="file" id="sfile" aria-label="Choose orbit file">
+<details><summary class="note">Or paste the data</summary><textarea id="spaste" rows="4" aria-label="Paste orbit data"></textarea><button type="button" id="spbtn">Use pasted data</button></details>
+<button type="button" id="sfetch">Try automatic download</button>
+</div>
+</section>
+<style>
+#sky{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;border:0;border-radius:0;background:#03060f;padding:12px 0 24px;display:flex;flex-direction:column;gap:8px}
+#sky>:not(canvas){margin-inline:12px}
+#sky p{margin-block:0}
+#stop{display:flex;gap:14px;align-items:center;border:2px solid var(--line);border-radius:12px;padding:10px}
+#stop.on{border-color:var(--go);background:#0d3a26}
+#stop>div{flex:1;min-width:0}
+#sdial{width:96px;flex:none}
+#stop.on #sarrow{fill:var(--go)}
+#sturn{font:700 1.2rem var(--head)}
+#stop.on #sturn{color:var(--go)}
+#stop.wait #sturn{color:var(--stop)}#stop.wait #sarrow{fill:var(--stop)}
+#sstart{margin-top:6px}
+#scan{display:block;width:100%;aspect-ratio:1;background:#000}
+.switch{display:flex;align-items:center;gap:10px;color:var(--fg);font-size:1rem;min-height:44px;cursor:pointer;position:relative}
+.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.switch span{width:50px;height:28px;border-radius:14px;background:var(--line);position:relative;flex:none}
+.switch span:after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--fg);transition:left .15s}
+.switch input:checked+span{background:var(--go)}.switch input:checked+span:after{left:25px}
+.switch input:focus-visible+span{outline:2px solid var(--sun)}
+.box{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.box a{color:var(--sun)}
+textarea{width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px}
+input[type=file]{padding:8px;font-size:14px}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script>window.satellite||document.write('<script src="https://unpkg.com/satellite.js@5.0.0/dist/satellite.min.js"><\/script>')</script>
+<script>
+(()=>{
+const R=D, FLARE_DEG=5, VIEW_EL=10, HALF=Math.tan(15*R), RE=6371;
+const URL_CSV='https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=csv';
+// name (or blank), RA hours, Dec degrees, magnitude (J2000, approximate)
+const STARS=`Sirius,6.752,-16.72,-1.46;Canopus,6.399,-52.70,-.74;Arcturus,14.261,19.18,-.05;Vega,18.616,38.78,.03;Capella,5.278,46.00,.08;Rigel,5.242,-8.20,.13;Procyon,7.655,5.22,.34;Betelgeuse,5.919,7.41,.5;Achernar,1.629,-57.24,.46;Hadar,14.064,-60.37,.61;Altair,19.846,8.87,.77;Acrux,12.443,-63.10,.76;Aldebaran,4.599,16.51,.86;Antares,16.490,-26.43,1.06;Spica,13.420,-11.16,.98;Pollux,7.755,28.03,1.14;Fomalhaut,22.961,-29.62,1.16;Deneb,20.690,45.28,1.25;Mimosa,12.795,-59.69,1.25;Regulus,10.140,11.97,1.35;Adhara,6.977,-28.97,1.5;Castor,7.577,31.89,1.58;Shaula,17.560,-37.10,1.62;Gacrux,12.519,-57.11,1.63;Bellatrix,5.419,6.35,1.64;Elnath,5.438,28.61,1.65;Miaplacidus,9.220,-69.72,1.69;Alnilam,5.604,-1.20,1.69;Alnair,22.137,-46.96,1.74;Alnitak,5.679,-1.94,1.77;Alioth,12.900,55.96,1.77;Dubhe,11.062,61.75,1.79;Mirfak,3.405,49.86,1.79;Wezen,7.140,-26.39,1.84;Kaus Australis,18.403,-34.38,1.85;Avior,8.375,-59.51,1.86;Alkaid,13.792,49.31,1.86;Sargas,17.622,-43.00,1.87;Menkalinan,5.992,44.95,1.9;Atria,16.811,-69.03,1.92;Alhena,6.629,16.40,1.93;Peacock,20.427,-56.74,1.94;Polaris,2.530,89.26,1.98;Mirzam,6.378,-17.96,1.98;Alphard,9.460,-8.66,2;Hamal,2.120,23.46,2;Algieba,10.333,19.84,2.08;Diphda,.726,-17.99,2.04;Nunki,18.921,-26.30,2.05;Menkent,14.111,-36.37,2.06;Alpheratz,.140,29.09,2.06;Mirach,1.162,35.62,2.05;Saiph,5.796,-9.67,2.06;Kochab,14.845,74.16,2.08;Rasalhague,17.582,12.56,2.08;Algol,3.136,40.96,2.12;Almach,2.065,42.33,2.1;Denebola,11.818,14.57,2.11;Sadr,20.370,40.26,2.2;Alphecca,15.578,26.71,2.22;Mintaka,5.533,-.30,2.23;Eltanin,17.943,51.49,2.23;Schedar,.675,56.54,2.24;Mizar,13.399,54.93,2.23;Caph,.153,59.15,2.28;Dschubba,16.006,-22.62,2.29;Merak,11.031,56.38,2.37;Izar,14.750,27.07,2.37;Enif,21.736,9.88,2.39;Ankaa,.438,-42.31,2.38;Phecda,11.897,53.69,2.44;Scheat,23.063,28.08,2.42;Sabik,17.173,-15.72,2.43;Alderamin,21.310,62.59,2.45;Navi,.945,60.72,2.47;Markab,23.079,15.21,2.48;Aljanah,20.770,33.97,2.48;Ruchbah,1.430,60.24,2.68;Segin,1.907,63.67,3.37;Megrez,12.257,57.03,3.31;Albireo,19.512,27.96,3.08;Fawaris,19.750,45.13,2.87;Rastaban,17.507,52.30,2.79;Athebyne,16.400,61.51,2.73;Errai,23.656,77.63,3.21;Alfirk,21.478,70.56,3.23;Pherkad,15.345,71.83,3;Edasich,15.415,58.97,3.29;Thuban,14.073,64.38,3.65;Muscida,8.505,60.72,3.36;Talitha,8.987,48.04,3.14;Tania Australis,10.372,41.50,3.05;Alula Borealis,11.308,33.09,3.49;Cor Caroli,12.934,38.32,2.89;Seginus,14.535,38.31,3.03;Nekkar,15.032,40.39,3.49;Zeta Her,16.688,31.60,2.81;Pi Her,17.251,36.81,3.16;Alcyone,3.791,24.11,2.87;Sadalsuud,21.526,-5.57,2.9;Sadalmelik,22.096,-.32,2.94;Deneb Algedi,21.784,-16.13,2.85;Dabih,20.350,-14.78,3.1;Tarazed,19.771,10.61,2.72;,22.911,-15.82,3.27;Homam,22.691,10.83,3.4;Matar,22.717,30.22,2.95;Algenib,.220,15.18,2.83;,19.425,3.11,3.36;,20.188,-.82,3.23;,19.090,13.86,2.99;,22.170,6.20,3.5;,22.361,-1.39,3.84;Sulafat,18.982,32.69,3.25;Zubeneschamali,15.283,-9.38,2.61;Zubenelgenubi,14.848,-16.04,2.75;Unukalhai,15.738,6.43,2.63;Cebalrai,17.725,4.57,2.76;Menkar,3.038,4.09,2.5;Cursa,5.131,-5.09,2.8;Arneb,5.545,-17.82,2.6;Tejat,6.383,22.51,2.9;Mebsuta,6.732,25.13,3;Vindemiatrix,13.036,10.96,2.8;Porrima,12.694,-1.45,2.74;Gienah,12.263,-17.54,2.59;Zosma,11.235,20.52,2.56;Sheratan,1.911,20.81,2.64`
+.split(';').map(s=>{const[n,r,d,m]=s.split(',');return{n,ra:r*15*R,dec:d*R,m:+m}});
+
+// Heliocentric elements (JPL approximate, 1800-2050): a,e,i,L,perihelion,node, then rates per century
+const EL={Earth:[1.00000261,.01671123,-.00001531,100.46457166,102.93768193,0,.00000562,-.00004392,-.01294668,35999.37244981,.32327364,0],
+Mercury:[.38709927,.20563593,7.00497902,252.2503235,77.45779628,48.33076593,.00000037,.00001906,-.00594749,149472.67411175,.16047689,-.12534081],
+Venus:[.72333566,.00677672,3.39467605,181.9790995,131.60246718,76.67984255,.0000039,-.00004107,-.0007889,58517.81538729,.00268329,-.27769418],
+Mars:[1.52371034,.0933941,1.84969142,-4.55343205,-23.94362959,49.55953891,.00001847,.00007882,-.00813131,19140.30268499,.44441088,-.29257343],
+Jupiter:[5.202887,.04838624,1.30439695,34.39644051,14.72847983,100.47390909,-.00011607,-.00013253,-.00183714,3034.74612775,.21252668,.20469106],
+Saturn:[9.53667594,.05386179,2.48599187,49.95424423,92.59887831,113.66242448,-.0012506,-.00050991,.00193609,1222.49362201,-.41897216,-.28867794]};
+function helio(k,T){
+  const p=EL[k],[a,e,i,L,w,O]=[0,1,2,3,4,5].map(j=>p[j]+p[j+6]*T);
+  const M=(((L-w)%360+540)%360-180)*R, om=(w-O)*R;
+  let E=M;for(let j=0;j<8;j++)E-=(E-e*Math.sin(E)-M)/(1-e*Math.cos(E));
+  const x=a*(Math.cos(E)-e), y=a*Math.sqrt(1-e*e)*Math.sin(E);
+  const cw=Math.cos(om),sw=Math.sin(om),cO=Math.cos(O*R),sO=Math.sin(O*R),ci=Math.cos(i*R),si=Math.sin(i*R);
+  return [(cw*cO-sw*sO*ci)*x+(-sw*cO-cw*sO*ci)*y,(cw*sO+sw*cO*ci)*x+(-sw*sO+cw*cO*ci)*y,sw*si*x+cw*si*y];
+}
+const days=t=>t/86400000-10957.5;
+const gmstRad=t=>((280.46061837+360.98564736629*days(t))%360)*R;
+function ecl2eq(v,eps){return[v[0],v[1]*Math.cos(eps)-v[2]*Math.sin(eps),v[1]*Math.sin(eps)+v[2]*Math.cos(eps)]}
+function altaz(ra,dec,t){
+  const H=gmstRad(t)+loc.lon*R-ra,p=loc.lat*R;
+  const alt=Math.asin(Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(H));
+  const az=Math.atan2(-Math.sin(H)*Math.cos(dec),Math.sin(dec)*Math.cos(p)-Math.cos(dec)*Math.sin(p)*Math.cos(H));
+  return{alt:alt/R,az:(az/R+360)%360};
+}
+function precess(ra,dec,t){const y=days(t)/365.25,s=R/3600*y;
+  return[ra+(46.1+20.04*Math.sin(ra)*Math.tan(dec))*s,dec+20.04*Math.cos(ra)*s]}
+function planets(t){
+  const T=days(t)/36525,e=helio('Earth',T);
+  return ['Mercury','Venus','Mars','Jupiter','Saturn'].map(n=>{
+    const p=helio(n,T),q=ecl2eq([p[0]-e[0],p[1]-e[1],p[2]-e[2]],23.43928*R);
+    const[ra,dec]=precess(Math.atan2(q[1],q[0]),Math.atan2(q[2],Math.hypot(q[0],q[1])),t);
+    return{n,...altaz(ra,dec,t)}});
+}
+function moon(t){
+  const T=days(t)/36525,s=(a,b)=>Math.sin((a+b*T)*R),c=(a,b)=>Math.cos((a+b*T)*R);
+  const l=(218.32+481267.881*T+6.29*s(135,477198.87)-1.27*s(259.3,-413335.36)+.66*s(235.7,890534.22)+.21*s(269.9,954397.74)-.19*s(357.5,35999.05)-.11*s(186.5,966404.03))*R;
+  const b=(5.13*s(93.3,483202.02)+.28*s(228.2,960400.89)-.28*s(318.3,6003.15)-.17*s(217.6,-407332.21))*R;
+  const par=.9508+.0518*c(135,477198.87)+.0095*c(259.3,-413335.36)+.0078*c(235.7,890534.22)+.0028*c(269.9,954397.74);
+  const q=ecl2eq([Math.cos(b)*Math.cos(l),Math.cos(b)*Math.sin(l),Math.sin(b)],23.437*R);
+  const m=altaz(Math.atan2(q[1],q[0]),Math.asin(q[2]),t);
+  m.alt-=par*Math.cos(m.alt*R);
+  const g=(357.528+35999.05*T)*R, ls=(280.46+36000.771*T)*R+1.915*R*Math.sin(g);
+  m.lit=(1-Math.cos(b)*Math.cos(l-ls))/2;
+  return m;
+}
+// Sun as a unit vector in the Earth-centred inertial frame
+function sunVec(t){
+  const n=days(t),L=(280.46+.9856474*n)%360,g=((357.528+.9856003*n)%360)*R;
+  const l=(L+1.915*Math.sin(g)+.02*Math.sin(2*g))*R;
+  return ecl2eq([Math.cos(l),Math.sin(l),0],(23.439-.0000004*n)*R);
+}
+
+// ---- orbit data ----
+function parseCSV(text){
+  const rows=text.trim().split(/\r?\n/).map(l=>l.split(','));
+  const h=rows.shift().map(x=>x.replace(/"/g,'').trim());
+  return rows.map(r=>Object.fromEntries(h.map((k,i)=>[k,(r[i]||'').replace(/"/g,'')])));
+}
+// Rewrite an OMM record as two TLE lines for the propagator. The catalogue number is not used, so it is zeroed.
+function toTLE(o){
+  const ep=new Date(/Z$/.test(o.EPOCH)?o.EPOCH:o.EPOCH+'Z'),y=ep.getUTCFullYear();
+  const doy=(ep.getTime()-Date.UTC(y,0,1))/86400000+1;
+  const f=(v,w,d)=>Number(v).toFixed(d).padStart(w,' ');
+  const sci=v=>{v=Number(v)||0;if(!v)return' 00000+0';let x=Math.floor(Math.log10(Math.abs(v)))+1,m=Math.round(Math.abs(v)/10**x*1e5);if(m>=1e5){m=1e4;x++}
+    if(x<-9)return' 00000+0';return(v<0?'-':' ')+String(m).padStart(5,'0')+(x<0?'-':'+')+Math.abs(x)};
+  const nd=Number(o.MEAN_MOTION_DOT)||0;
+  const l1='1 00000U 00000A   '+String(y%100).padStart(2,'0')+doy.toFixed(8).padStart(12,'0')+' '+(nd<0?'-':' ')+Math.abs(nd).toFixed(8).slice(1)+' '+sci(o.MEAN_MOTION_DDOT)+' '+sci(o.BSTAR)+' 0  9990';
+  const l2='2 00000 '+f(o.INCLINATION,8,4)+' '+f(o.RA_OF_ASC_NODE,8,4)+' '+Number(o.ECCENTRICITY).toFixed(7).slice(2)+' '+f(o.ARG_OF_PERICENTER,8,4)+' '+f(o.MEAN_ANOMALY,8,4)+' '+f(o.MEAN_MOTION,11,8)+'000000';
+  return[l1,l2];
+}
+function parseOrbits(text){
+  text=text.replace(/^\uFEFF/,'').trim();
+  let recs=[];
+  if(text.startsWith('['))recs=JSON.parse(text).map(o=>[o.OBJECT_NAME,...toTLE(o),o.EPOCH]);
+  else if(/^"?OBJECT_NAME/.test(text))recs=parseCSV(text).filter(o=>o.EPOCH&&o.MEAN_MOTION).map(o=>[o.OBJECT_NAME,...toTLE(o),o.EPOCH]);
+  else{const l=text.split(/\r?\n/).map(s=>s.trimEnd());
+    for(let i=0;i+2<l.length;i++)if(l[i+1].startsWith('1 ')&&l[i+2].startsWith('2 ')){recs.push([l[i].replace(/^0 /,'').trim(),l[i+1],l[i+2]]);i+=2}}
+  return recs.filter(r=>/STARLINK/i.test(r[0]||'')).map(r=>{try{const rec=satellite.twoline2satrec(r[1],r[2]);return rec.error?null:{name:r[0].trim(),rec,ep:(rec.jdsatepoch-2440587.5)*86400000}}catch(e){return null}}).filter(Boolean);
+}
+let sats=[],near=[],lastScan=0,lastKey='',offsetMs=0;
+function idb(mode,fn){return new Promise((ok,no)=>{try{const o=indexedDB.open('flaresky',1);
+  o.onupgradeneeded=()=>o.result.createObjectStore('k');o.onerror=()=>no(o.error);
+  o.onsuccess=()=>{const tx=o.result.transaction('k',mode),q=fn(tx.objectStore('k'));tx.oncomplete=()=>ok(q.result);tx.onerror=()=>no(tx.error)}}catch(e){no(e)}})}
+const note=m=>$('sdata').textContent=m;
+let loadedAt=0;
+function use(text,when,save){
+  if(!window.satellite){note('The orbit calculator did not load. Check your connection and reload.');return false}
+  let p=[];try{p=parseOrbits(text)}catch(e){}
+  if(!p.length){note('No Starlink orbits found in that data. Choose the CSV file from the CelesTrak link.');return false}
+  sats=p;loadedAt=when;lastScan=0;
+  if(save)idb('readwrite',s=>s.put({text,when},'orbits')).catch(()=>{});
+  dataNote();return true;
+}
+function dataNote(){
+  if(!sats.length)return;
+  const ep=sats.map(s=>s.ep).sort((a,b)=>a-b)[sats.length>>1],age=(Date.now()-ep)/86400000;
+  note(sats.length+' Starlink satellites loaded. Orbit data is '+(age<1?'less than a day':Math.round(age)+' days')+' old.'+(age>3?' Positions may be wrong: load a fresh file.':''));
+}
+async function download(manual){
+  if(Date.now()-loadedAt<7200000){if(manual)note('Data was loaded under 2 hours ago. CelesTrak has nothing newer yet.');return}
+  try{const r=await fetch(URL_CSV);if(!r.ok)throw 0;use(await r.text(),Date.now(),true)}
+  catch(e){if(manual||!sats.length)note('Automatic download is not possible here. Use the CelesTrak link below, then choose the saved file.')}
+}
+$('sfile').addEventListener('change',async e=>{const f=e.target.files[0];if(f){note('Reading file…');use(await f.text(),Date.now(),true)}e.target.value=''});
+$('spbtn').addEventListener('click',()=>{if(use($('spaste').value,Date.now(),true))$('spaste').value=''});
+$('sfetch').addEventListener('click',()=>download(true));
+idb('readonly',s=>s.get('orbits')).then(v=>{if(v)use(v.text,v.when,false)}).catch(()=>{}).then(()=>{if(!/claude/.test(location.hostname))download(false)});
+
+// ---- satellite geometry ----
+function look(s,t,ctx){
+  const pv=satellite.propagate(s.rec,new Date(t)),p=pv&&pv.position;
+  if(!p||!isFinite(p.x))return null;
+  const la=satellite.ecfToLookAngles(ctx.gd,satellite.eciToEcf(p,ctx.gmst));
+  return{p:[p.x,p.y,p.z],alt:la.elevation/R,az:(la.azimuth/R+360)%360};
+}
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function isFlaring(p,sv,obs){
+  const along=dot(p,sv),r=Math.sqrt(dot(p,p));
+  if(along<0&&Math.sqrt(Math.max(0,r*r-along*along))<RE)return false; // in Earth's shadow
+  const n=p.map(v=>-v/r),k=dot(n,sv);
+  if(k<=0)return false; // sun is not lighting the Earth-facing side
+  const refl=n.map((v,i)=>2*k*v-sv[i]),to=obs.map((v,i)=>v-p[i]),d=Math.sqrt(dot(to,to));
+  return Math.acos(Math.min(1,dot(refl,to)/d))/R<FLARE_DEG;
+}
+// ---- view ----
+function project(alt,az,c){
+  const a=az*R,e=alt*R,v=[Math.cos(e)*Math.sin(a),Math.cos(e)*Math.cos(a),Math.sin(e)];
+  const f=dot(v,c.f);if(f<=.5)return null;
+  const x=dot(v,c.r)/f/HALF,y=dot(v,c.u)/f/HALF;
+  return{x:(x+1)/2*c.w,y:(1-y)/2*c.w,in:Math.abs(x)<=1&&Math.abs(y)<=1};
+}
+let aimAt=null,sunOK=false;
+const cv=$('scan'),g=cv.getContext('2d');
+function frame(){
+  if(document.hidden)return;
+  if(!loc){return}
+  const t=Date.now()+offsetMs,w=cv.clientWidth,dpr=window.devicePixelRatio||1;
+  if(!w)return;
+  if(cv.width!==Math.round(w*dpr)){cv.width=cv.height=Math.round(w*dpr)}
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,w);
+  const s=sun(new Date(t),loc.lat,loc.lon),az=s.az*R,e=VIEW_EL*R;
+  const c={w,f:[Math.cos(e)*Math.sin(az),Math.cos(e)*Math.cos(az),Math.sin(e)],r:[Math.cos(az),-Math.sin(az),0],u:[-Math.sin(e)*Math.sin(az),-Math.sin(e)*Math.cos(az),Math.cos(e)]};
+  sunOK=inBand(s.alt);
+  const hz=project(0,s.az,c).y;
+  g.fillStyle='#10180f';g.fillRect(0,hz,w,w-hz);
+  g.strokeStyle='#4a6a45';g.beginPath();g.moveTo(0,hz);g.lineTo(w,hz);g.stroke();
+  g.font='11px system-ui,sans-serif';
+  const dotAt=(p,r,col)=>{g.fillStyle=col;g.beginPath();g.arc(p.x,p.y,r,0,7);g.fill()};
+  const text=(p,str,col)=>{g.fillStyle=col;const tw=g.measureText(str).width;g.fillText(str,p.x+6+tw>w?p.x-6-tw:p.x+6,p.y-4)};
+  g.fillStyle='#8a97b5';g.textAlign='center';
+  for(let a=0;a<360;a+=5){const p=project(0,a,c);if(p&&p.x>12&&p.x<w-12)g.fillText(a%45?a+'°':DIRS[a/22.5],p.x,hz+14)}
+  g.textAlign='left';
+  for(let el=10;el<=20;el+=10){const p=project(el,s.az-14,c);if(p)g.fillText(el+'° up',4,p.y)}
+  for(const st of STARS){const[ra,dec]=precess(st.ra,st.dec,t),h=altaz(ra,dec,t);if(h.alt<0)continue;
+    const p=project(h.alt,h.az,c);if(!p||!p.in)continue;
+    dotAt(p,Math.max(1,3.4-st.m*.75),'#b9c8ee');if(st.n&&st.m<3.4)text(p,st.n,'#7f8db0')}
+  for(const b of planets(t)){if(b.alt<0)continue;const p=project(b.alt,b.az,c);if(p&&p.in){dotAt(p,4,'#ffd45e');text(p,b.n,'#ffd45e')}}
+  const m=moon(t);
+  if(m.alt>-.3){const p=project(m.alt,m.az,c);if(p&&p.in){dotAt(p,w/120,'#e9e4cf');text(p,'Moon '+Math.round(m.lit*100)+'%','#e9e4cf')}}
+  // satellites: scan all every 10 s, then move only the nearby ones
+  let shown=0,fl=0,fa=[0,0];
+  if(sats.length){
+    const date=new Date(t),ctx={gd:{latitude:loc.lat*R,longitude:loc.lon*R,height:0},gmst:satellite.gstime(date)};
+    const key=loc.lat+','+loc.lon;
+    if(Math.abs(t-lastScan)>10000||key!==lastKey){lastScan=t;lastKey=key;
+      near=sats.filter(x=>{const h=look(x,t,ctx);if(!h||h.alt<-3||h.alt>35)return false;return Math.abs(((h.az-s.az+540)%360)-180)<28})}
+    const o=satellite.ecfToEci(satellite.geodeticToEcf(ctx.gd),ctx.gmst),obs=[o.x,o.y,o.z],sv=sunVec(t),list=[];
+    for(const x of near){const h=look(x,t,ctx);if(!h||h.alt<0)continue;const p=project(h.alt,h.az,c);if(!p||!p.in)continue;
+      const f=s.alt<-6&&isFlaring(h.p,sv,obs);list.push({p,f,n:x.name});shown++;
+      if(f){fl++;fa[0]+=h.alt;fa[1]+=((h.az-s.az+540)%360)-180}}
+    list.sort((a,b)=>a.f-b.f);
+    for(const x of list){dotAt(x.p,x.f?4.5:2.8,x.f?'#fff':'#ff4d4d');if($('slab').checked)text(x.p,x.n,x.f?'#fff':'#ff8080')}
+  }
+  aimAt=fl?{az:(s.az+fa[1]/fl+360)%360,alt:fa[0]/fl}:{az:s.az,alt:VIEW_EL};
+  const tm=new Date(t);
+  $('shud').textContent=(offsetMs?'Preview running from your chosen time: ':'Live: ')+day(tm)+' '+tm.toLocaleTimeString()+'. Facing '+Math.round(s.az)+'° '+dir(s.az)+'.';
+  $('scount').textContent=sats.length?shown+' Starlink in view, '+fl+' predicted flaring.'+(sunOK?'':' Sun is outside flare range.'):'Load orbit data below to see satellites.';
+  skyAim();
+}
+function skyAim(){
+  if(facing==null||!aimAt)return;
+  const d=Number($('decl').value.replace('−','-').replace(',','.'))||0,h=(facing+d+360)%360;
+  const diff=((aimAt.az-h+540)%360)-180,raised=tilt!=null&&tilt>-45,dv=raised?aimAt.alt-tilt:0;
+  const onAz=Math.abs(diff)<=8,on=onAz&&Math.abs(dv)<=10;
+  $('sarrow').setAttribute('transform','rotate('+diff.toFixed(1)+' 50 50)');
+  $('stop').className=on?(sunOK?'on':'wait'):'';
+  $('sturn').textContent=on?(sunOK?'On target: facing the flares':'Right direction, no flares'):!onAz?'Turn '+(diff>0?'right ':'left ')+Math.round(Math.abs(diff))+'°':(dv>0?'Tilt up ':'Tilt down ')+Math.round(Math.abs(dv))+'°';
+  $('shead').textContent='Facing '+Math.round(h)%360+'° '+dir(h)+(raised?', '+Math.round(tilt)+'° elevation':', phone held flat');
+}
+window.addEventListener('deviceorientation',skyAim);
+window.addEventListener('deviceorientationabsolute',skyAim);
+$('sstart').addEventListener('click',()=>$('cstart').click());
+$('cstart').addEventListener('click',()=>{$('sstart').hidden=true;$('sturn').textContent='Reading compass…';
+  setTimeout(()=>{if(facing==null){$('sstart').hidden=false;$('sturn').textContent='Compass off';$('smsg').textContent='No compass reading. Open this page in Safari or Chrome on your phone and allow motion access.';$('smsg').hidden=false}else $('smsg').hidden=true},3200)});
+$('when').addEventListener('change',()=>{const v=$('when').value;offsetMs=v?new Date(v)-Date.now():0;lastScan=0});
+$('now').addEventListener('click',()=>{offsetMs=0;lastScan=0});
+try{$('slab').checked=localStorage.getItem('flareLabels')==='1'}catch(e){}
+$('slab').addEventListener('change',()=>{try{localStorage.setItem('flareLabels',$('slab').checked?'1':'0')}catch(e){}frame()});
+setInterval(frame,250);
+setInterval(dataNote,3600000);
+window.__sky={toTLE,parseOrbits,moon,planets,altaz,isFlaring,sunVec};
+})();
+</script>
+
+</body></html>
